@@ -1,7 +1,7 @@
 name: release
 
 # Pushing a tag v<version> builds AeroSpace-v<version>.zip and publishes it, with
-# its .sha256, as the GitHub release <tag>. The hxmn/homebrew-taps cask installs
+# its .sha256, as the GitHub release <tag>. The hxmn/homebrew-tap cask installs
 # that zip. Re-running a failed run replaces the assets of the existing release.
 
 on:
@@ -71,5 +71,5 @@ jobs:
               gh release upload "$TAG" "$zip" "$zip.sha256" --clobber
           else
               gh release create "$TAG" "$zip" "$zip.sha256" --verify-tag --title "$TAG" \
-                  --notes "AeroSpace built from $(git rev-parse --short HEAD), signed ad hoc. Install with \`brew install --cask hxmn/taps/aerospace\`."
+                  --notes "AeroSpace built from $(git rev-parse --short HEAD), signed ad hoc. Install with \`brew install --cask hxmn/tap/aerospace\`."
           fi
