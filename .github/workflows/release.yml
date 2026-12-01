@@ -13,6 +13,9 @@ on:
       tag:
         description: 'Existing tag to (re)build and publish, e.g. v0.21.3-Beta-hxmn.1'
         required: true
+      runner:
+        description: 'Runner label; macos-15 and macos-26 often get no runner'
+        default: 'xcode-27'
 
 env:
   AEROSPACE_VERBOSE_BUILD: 1
@@ -23,7 +26,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -36,6 +39,19 @@ jobs:
       - run: brew install swiftly
       - run: swiftly init --skip-install --assume-yes --verbose && swiftly install
       - run: swiftly run swift --version
+      - name: Prefetch XcodeGen
+        # The download sometimes returns a ~430-byte body instead of the zip;
+        # build-release.sh then fails its checksum. Retry until it succeeds, so
+        # build-release.sh finds it installed.
+        run: |
+          for attempt in 1 2 3 4 5; do
+              ./script/install-dep.sh --xcodegen && exit 0
+              echo "attempt $attempt failed; response:"
+              head -c 1000 .deps/xcodegen/dist/zip.zip || true
+              echo
+              sleep $((attempt * 15))
+          done
+          exit 1
       - name: './build-release.sh'
         # "-" signs ad hoc: there is no aerospace-codesign-certificate on GH Actions
         run: ./build-release.sh --build-version "${TAG#v}" --codesign-identity -
