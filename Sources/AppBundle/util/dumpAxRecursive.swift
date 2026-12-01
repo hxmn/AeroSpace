@@ -57,14 +57,15 @@ private func prettyValue(_ value: Any?, recursionDepth: Int) -> Json {
     }
     if let value {
         let ax = value as! AXUIElement
-        if ax.get(Ax.roleAttr) == kAXButtonRole {
+        if ax.getIndividual(Ax.roleAttr) == kAXButtonRole {
             return .dict(dumpAxRecursive(ax, .button, recursionDepth: recursionDepth))
         }
-        if let windowId = ax.containingWindowId() {
-            let title = ax.get(Ax.titleAttr)?.doubleQuoted ?? "nil"
-            let role = ax.get(Ax.roleAttr)?.doubleQuoted ?? "nil"
-            let subrole = ax.get(Ax.subroleAttr)?.doubleQuoted ?? "nil"
-            return .string("AXUIElement(AxWindowId=\(windowId), title=\(title), role=\(role), subrole=\(subrole))")
+        if let windowId = ax.containingNativeWindowId() {
+            let (_title, _role, _subrole) = ax.getMultiple(Ax.titleAttr, Ax.roleAttr, Ax.subroleAttr)
+            let title = _title?.doubleQuoted ?? "nil"
+            let role = _role?.doubleQuoted ?? "nil"
+            let subrole = _subrole?.doubleQuoted ?? "nil"
+            return .string("AXUIElement(windowId_native=\(windowId), title=\(title), role=\(role), subrole=\(subrole))")
         }
         return .string(String(describing: value))
     }

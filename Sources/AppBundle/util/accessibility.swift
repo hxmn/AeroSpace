@@ -3,11 +3,21 @@ import Common
 import PrivateApi
 
 @MainActor
-func checkAccessibilityPermissions() {
+func waitForAccessibilityPermission_nonCancellable() async {
     let options = [axTrustedCheckOptionPrompt: true]
-    if !AXIsProcessTrustedWithOptions(options as CFDictionary) {
-        resetAccessibility() // Because macOS doesn't reset it for us when the app signature changes...
-        terminateApp()
+    while true {
+        let status = TrayMenuModel.shared.axPermissionStatus == .waitingWithPrompt
+            ? AXIsProcessTrustedWithOptions(options as CFDictionary)
+            : AXIsProcessTrusted()
+        if status {
+            TrayMenuModel.shared.axPermissionStatus = .granted
+            break
+        }
+        if TrayMenuModel.shared.axPermissionStatus == .waitingWithPrompt {
+            resetAccessibility() // Because macOS doesn't reset it for us when the app signature changes...
+        }
+        TrayMenuModel.shared.axPermissionStatus = .waiting
+        try? await Task.sleep(for: .seconds(1))
     }
 }
 
@@ -176,6 +186,10 @@ enum Ax {
         var setter: @Sendable (T) -> CFTypeRef?
     }
 
+    static let parentWindowRecursive = ReadableAttrImpl<AXUIElement>(
+        key: kAXWindowAttribute,
+        getter: { ($0 as! AXUIElement) },
+    )
     static let titleAttr = WritableAttrImpl<String>(
         key: kAXTitleAttribute,
         getter: { $0 as? String },
@@ -243,15 +257,15 @@ enum Ax {
             return unsafe AXValueCreate(.cgSize, &size) as CFTypeRef
         },
     )
-    static let topLeftCornerAttr = WritableAttrImpl<CGPoint>(
+    static let topLeftCornerAttr = WritableAttrImpl<Point>(
         key: kAXPositionAttribute,
         getter: {
             var raw: CGPoint = .zero
             check(unsafe AXValueGetValue($0 as! AXValue, .cgPoint, &raw))
-            return raw
+            return raw.asMyPoint
         },
         setter: {
-            var size = $0
+            var size = $0.asCGPoint
             return unsafe AXValueCreate(.cgPoint, &size) as CFTypeRef
         },
     )
@@ -298,10 +312,10 @@ let kAXAeroSynthetic = "Aero.synthetic"
 private func castToAxUiElementMock(_ a: AnyObject) -> AxUiElementMock {
     if isUnitTest {
         if let str = a as? String, let commaIndex = str.firstIndex(of: ",") {
-            let windowId = UInt32.init(String(str.prefix(upTo: commaIndex)).removePrefix("AXUIElement(AxWindowId="))
+            let windowId = UInt32.init(String(str.prefix(upTo: commaIndex)).removePrefix("AXUIElement(windowId_native="))
             if let windowId {
                 return castToAxUiElementMock([
-                    "Aero.axWindowId": Json.int(windowId),
+                    "Aero.windowId_native": Json.int(windowId),
                     kAXAeroSynthetic: Json.bool(true),
                 ] as AnyObject)
             }
@@ -321,20 +335,44 @@ private func windowOrNil(_ any: Any?) -> WindowIdAndAxUiElementMock? {
     guard let any else { return nil }
     let potentialWindow = castToAxUiElementMock(any as AnyObject)
     // Filter out non-window objects (e.g. Finder's desktop)
-    return switch potentialWindow.containingWindowId() {
+    return switch potentialWindow.containingNativeWindowId() {
         case let windowId?: (windowId, potentialWindow)
         case nil: nil
     }
 }
 
 extension AXUIElement: AxUiElementMock {
-    func get<Attr: ReadableAttr>(_ attr: Attr) -> Attr.T? {
+    func getIndividual<Attr: ReadableAttr>(_ attr: Attr) -> Attr.T? {
         let state = signposter.beginInterval(#function, "attr: \(attr.key) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
         defer { signposter.endInterval(#function, state) }
         var raw: AnyObject?
         return unsafe AXUIElementCopyAttributeValue(self, attr.key as CFString, &raw) == .success
             ? raw.flatMap(attr.getter)
             : nil
+    }
+
+    func getMultiple<each Attr: ReadableAttr>(_ attr: repeat each Attr) -> (repeat (each Attr).T?) {
+        var keys: [CFString] = []
+        for attr in repeat each attr { keys.append(attr.key as CFString) }
+        let state = signposter.beginInterval(#function, "attrs: \(keys) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
+        defer { signposter.endInterval(#function, state) }
+        var raw: CFArray?
+        let values: [AnyObject] = unsafe AXUIElementCopyMultipleAttributeValues(self, keys as CFArray, [], &raw) == .success
+            ? raw as [AnyObject]? ?? []
+            : []
+        let axValueTypeId = AXValueGetTypeID()
+        let nullType = CFNullGetTypeID()
+        var index = 0
+        func value<A: ReadableAttr>(_ attr: A) -> A.T? {
+            defer { index += 1 }
+            guard let value = values.getOrNil(atIndex: index) else { return nil }
+            let type = CFGetTypeID(value)
+            if type == nullType || // For confidence
+                // See AXUIElementCopyMultipleAttributeValues docs
+                type == axValueTypeId && AXValueGetType(value as! AXValue).rawValue == kAXValueAXErrorType { return nil }
+            return attr.getter(value)
+        }
+        return (repeat value(each attr))
     }
 
     @discardableResult func set<Attr: WritableAttr>(_ attr: Attr, _ value: Attr.T) -> Bool {
@@ -345,11 +383,18 @@ extension AXUIElement: AxUiElementMock {
         return AXUIElementSetAttributeValue(self, attr.key as CFString, value) == .success
     }
 
-    func containingWindowId() -> CGWindowID? {
+    func containingNativeWindowId() -> CGWindowID? {
         let state = signposter.beginInterval(#function, "axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
         defer { signposter.endInterval(#function, state) }
         var cgWindowId = CGWindowID()
-        return unsafe _AXUIElementGetWindow(self, &cgWindowId) == .success ? cgWindowId : nil
+        return unsafe _AXUIElementGetWindow(self, &cgWindowId) == .success && cgWindowId != kCGNullWindowID
+            ? cgWindowId
+            : nil
+    }
+
+    var pid: pid_t? {
+        var pid: pid_t = 0
+        return unsafe AXUIElementGetPid(self, &pid) == .success ? pid : nil
     }
 }
 

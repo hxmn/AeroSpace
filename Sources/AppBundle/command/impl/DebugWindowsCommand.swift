@@ -10,8 +10,15 @@ private let disclaimer =
     """
 
 @MainActor private var debugWindowsState: DebugWindowsState = .notRecording
-@MainActor private var debugWindowsLog: OrderedDictionary<UInt32, String> = [:]
+@MainActor private var debugWindowsLog: OrderedDictionary<CombinedWindowId, String> = [:]
 private let debugWindowsLimit = 10
+
+struct CombinedWindowId: Hashable {
+    // periphery:ignore - Used by Hashable conformance
+    var opaque: OpaqueWindowId
+    // periphery:ignore - Used by Hashable conformance
+    var native: UInt32
+}
 
 enum DebugWindowsState {
     case recording
@@ -23,12 +30,14 @@ struct DebugWindowsCommand: Command {
     let args: DebugWindowsCmdArgs
     /*conforms*/ let shouldResetClosedWindowsCache = false
 
-    func run(_ env: CmdEnv, _ io: CmdIo) async throws -> BinaryExitCode {
+    func run(_ env: CmdEnv, _ io: CmdIo) async -> BinaryExitCode {
         if let windowId = args.windowId {
             guard let window = Window.get(byId: windowId) else {
                 return .fail(io.err("Can't find window with the specified window-id: \(windowId)"))
             }
-            io.out(try await dumpWindowDebugInfo(window) + "\n")
+            let nativeWindowId = window.macAppUnsafe.nativeWindowId(of: window.windowId).orDie()
+            guard let a = try? await dumpWindowDebugInfo(window, nativeWindowId, .nonCancellable) else { return .fail(io.err(bugPrompt())) }
+            io.out(a + "\n")
             io.out(disclaimer)
             return .succ
         }
@@ -53,7 +62,11 @@ struct DebugWindowsCommand: Command {
                 // Make sure that the Terminal window that started the recording is recorded first
                 guard let target = args.resolveTargetOrReportError(env, io) else { return .fail }
                 if let window = target.windowOrNil {
-                    try await debugWindowsIfRecording(window)
+                    do {
+                        try await debugWindowsIfRecording(window, .nonCancellable)
+                    } catch {
+                        return .fail(io.err(bugPrompt(String(describing: error))))
+                    }
                 }
                 return .succ
             case .recordingAborted:
@@ -71,16 +84,17 @@ struct DebugWindowsCommand: Command {
 }
 
 @MainActor
-private func dumpWindowDebugInfo(_ window: Window) async throws -> String {
+private func dumpWindowDebugInfo(_ window: Window, _ nativeWindowId: UInt32, _ cm: CancellationMode) async throws -> String {
     let window = window as! MacWindow
     let appInfoDic = window.macApp.nsApp.bundleURL.flatMap { Bundle.init(url: $0) }?.infoDictionary ?? [:]
 
-    var result: [String: Json] = try await window.dumpAxInfo()
+    var result: [String: Json] = try await window.dumpAxInfo(cm)
 
-    let windowLevel = getWindowLevel(for: window.windowId)
+    let windowLevel = try await window.getWindowLevel(cm)
     let windowLevelJson = windowLevel?.toJson() ?? .null
     result["Aero.windowLevel"] = windowLevelJson
-    result["Aero.axWindowId"] = .int(window.windowId)
+    result["Aero.windowId_opaque"] = .string(window.windowId.description)
+    result["Aero.windowId_native"] = .int(nativeWindowId)
     result["Aero.workspace"] = .stringOrNull(window.nodeWorkspace?.name)
     result["Aero.treeNodeParent"] = .string(String(describing: window.parent))
     result["Aero.macOS.version"] = .string(ProcessInfo().operatingSystemVersionString) // because built-in apps might behave differently depending on the OS version
@@ -91,15 +105,15 @@ private func dumpWindowDebugInfo(_ window: Window) async throws -> String {
     result["Aero.App.nsApp.activationPolicy"] = .string(window.macApp.nsApp.activationPolicy.prettyDescription)
     result["Aero.App.nsApp.execPath"] = .stringOrNull(window.macApp.nsApp.executableURL?.description)
     result["Aero.App.nsApp.appBundlePath"] = .stringOrNull(window.macApp.nsApp.bundleURL?.description)
-    result["Aero.AXApp"] = .dict(try await window.macApp.dumpAppAxInfo())
+    result["Aero.AXApp"] = .dict(try await window.macApp.dumpAppAxInfo(cm))
 
-    let isDialog = try await window.isDialogHeuristic(windowLevel)
-    let isWindow = try await window.isWindowHeuristic(windowLevel)
+    let isDialog = try await window.isDialogHeuristic(windowLevel, cm)
+    let isWindow = try await window.isWindowHeuristic(windowLevel, cm)
     result["Aero.AxUiElementWindowType"] = .string(AxUiElementWindowType.new(isWindow: isWindow, isDialog: { isDialog }).rawValue)
     result["Aero.AxUiElementWindowType_isDialogHeuristic"] = .bool(isDialog)
 
     var matchingCallbacks: [Json] = []
-    for callback in config.onWindowDetected where try await callback.matches(window) {
+    for callback in config.onWindowDetected where await callback.matches(window) {
         matchingCallbacks.append(callback.debugJson)
     }
     result["Aero.on-window-detected"] = .array(matchingCallbacks)
@@ -109,7 +123,7 @@ private func dumpWindowDebugInfo(_ window: Window) async throws -> String {
 }
 
 @MainActor
-func debugWindowsIfRecording(_ window: Window) async throws {
+func debugWindowsIfRecording(_ window: Window, _ cm: CancellationMode) async throws {
     switch debugWindowsState {
         case .recording: break
         case .notRecording, .recordingAborted: return
@@ -118,8 +132,10 @@ func debugWindowsIfRecording(_ window: Window) async throws {
         debugWindowsState = .recordingAborted
         debugWindowsLog = [:]
     }
-    if debugWindowsLog.keys.contains(window.windowId) {
+    let nativeWindowId = window.macAppUnsafe.nativeWindowId(of: window.windowId).orDie()
+    let combinedId = CombinedWindowId(opaque: window.windowId, native: nativeWindowId)
+    if debugWindowsLog.keys.contains(combinedId) {
         return
     }
-    debugWindowsLog[window.windowId] = try await dumpWindowDebugInfo(window)
+    debugWindowsLog[combinedId] = try await dumpWindowDebugInfo(window, nativeWindowId, cm)
 }

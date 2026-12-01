@@ -1,10 +1,9 @@
-#!/bin/bash
+#!/usr/bin/env bash
 cd "$(dirname "$0")"
 source ./script/setup.sh
 
-./script/check-uncommitted-files.sh
-
-./build-debug.sh -Xswiftc -warnings-as-errors
+export SWIFTPM_WARNINGS_AS_ERRORS=1
+./build-debug.sh
 ./swift-test.sh
 
 ./.debug/aerospace -h > /dev/null
@@ -12,7 +11,7 @@ source ./script/setup.sh
 ./.debug/aerospace -v | grep -q "0.0.0-SNAPSHOT SNAPSHOT"
 ./.debug/aerospace --version | grep -q "0.0.0-SNAPSHOT SNAPSHOT"
 
-./lint.sh --check-uncommitted-files
+./lint.sh
 ./generate.sh
 ./script/check-uncommitted-files.sh
 

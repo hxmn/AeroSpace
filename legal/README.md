@@ -12,14 +12,9 @@ AeroSpace bundles the following dependencies and uses the following materials:
 HotKey is used as a more convenient wrapper around macOS Carbon API to listen for global shortcuts.
 
 **TOMLDecoder**.
-[TOMLDecoder GitHub link](https://github.com/LebJe/TOMLKit).
+[TOMLDecoder GitHub link](https://github.com/dduan/TOMLDecoder).
 [TOMLDecoder MIT license](./third-party-license/LICENSE-TOMLDecoder.txt).
 TOMLDecoder is used as TOML parsing library.
-
-**ANTLR v4**.
-[ANTLR v4 GitHub link](https://github.com/antlr/antlr4).
-[ANTLR BSD-3 license](./third-party-license/LICENSE-antlr.txt).
-ANTLR is used to parse AeroSpace built-in shell like language.
 
 **swift-collections**.
 [swift-collections GitHub link](https://github.com/apple/swift-collections).
@@ -30,3 +25,8 @@ swift-collections is used for more advanced Swift collections.
 [ISSoundAdditions GitHub link](https://github.com/InerziaSoft/ISSoundAdditions).
 [ISSoundAdditions MIT license](./third-party-license/LICENSE-ISSoundAdditions.txt).
 ISSoundAdditions is used as a convenient API to change system volume.
+
+**swift-syntax**
+[swift-syntax GitHub link](https://github.com/swiftlang/swift-syntax).
+[swift-syntax Apache 2.0 license](./third-party-license/LICENSE-swift-syntax.txt).
+The compiler plugin protocol implementation in Sources/Macros is based on swift-syntax's PluginMessages.swift.

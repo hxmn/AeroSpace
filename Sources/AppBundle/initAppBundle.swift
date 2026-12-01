@@ -3,50 +3,59 @@ import Common
 import Foundation
 
 @MainActor public func initAppBundle() {
-    Task {
+    Task.startUnstructured {
         initTerminationHandler()
         unsafe _isCli = false
+        unsafe _isUnitTest = false
         initServerArgs()
+        await waitForAccessibilityPermission_nonCancellable()
+        // todo: set the global timeout once we get rid of closedWindowsCache
+        // AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
         if isDebug {
             await toggleReleaseServerIfDebug(.off)
             interceptTermination(SIGINT)
             interceptTermination(SIGKILL)
         }
-        if try await !reloadConfig() {
-            var out = ""
-            check(
-                try await reloadConfig(forceConfigUrl: defaultConfigUrl, stdout: &out),
-                """
-                Can't load default config. Your installation is probably corrupted.
-                Please don't modify \(defaultConfigUrl.description.singleQuoted)
 
-                \(out)
-                """,
-            )
-        }
+        await bootstrapConfig_nonCancellable()
+        _ = await reloadConfig_nonCancellable()
 
-        checkAccessibilityPermissions()
         startUnixSocketServer()
         GlobalObserver.initObserver()
         Workspace.garbageCollectUnusedWorkspaces() // init workspaces
-        _ = Workspace.all.first?.focusWorkspace()
+        for monitor in Monitor.all {
+            _ = monitor.getWorkspacesContainerOrCreate().children.filterIsInstance(of: Workspace.self)
+                .min()?
+                .focusWorkspace()
+        }
         await runHeavyCompleteRefreshSession(
             .startup,
             // It's important for the first initialization to be non cancellable
-            // to make sure that isStartup propagates // to all places
-            cancellable: false,
+            // to make sure that isStartup propagates to all places
+            assumeCancellable: false,
             layoutWorkspaces: false,
         )
         try await runLightSession(.startup, .forceRun) {
             smartLayoutAtStartup()
-            _ = try await config.afterStartupCommand.runCmdSeq(.defaultEnv, .emptyStdin)
+            _ = await config.afterStartupCommand.run(.defaultEnv, .emptyStdin)
         }
     }
 }
 
+@MainActor private func bootstrapConfig_nonCancellable() async {
+    let result = await reloadConfig_nonCancellable(forceConfigUrl: defaultConfigUrl)
+    let msg = """
+        Can't load default config. Your installation is probably corrupted.
+        Please don't modify \(defaultConfigUrl.description.singleQuoted)
+
+        \(result.stdout)
+        """
+    check(result.isOk, msg)
+}
+
 @MainActor
 private func smartLayoutAtStartup() {
-    let workspace = focus.workspace
+    let workspace = globalFocus.workspace
     let root = workspace.rootTilingContainer
     switch root.children.count <= 3 {
         case true: root.layout = .tiles
@@ -54,9 +63,7 @@ private func smartLayoutAtStartup() {
     }
 }
 
-@TaskLocal
-var _isStartup: Bool? = false
-var isStartup: Bool { _isStartup ?? dieT("isStartup is not initialized") }
+var isStartup: Bool { refreshSessionEvent?.isStartup == true }
 
 struct ServerArgs: Sendable {
     var configLocation: String? = nil
