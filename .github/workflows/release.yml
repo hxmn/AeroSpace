@@ -1,0 +1,59 @@
+name: release
+
+# Pushing a tag v<version> builds AeroSpace-v<version>.zip and publishes it, with
+# its .sha256, as the GitHub release <tag>. The hxmn/homebrew-taps cask installs
+# that zip. Re-running a failed run replaces the assets of the existing release.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to (re)build and publish, e.g. v0.21.3-Beta-hxmn.1'
+        required: true
+
+env:
+  AEROSPACE_VERBOSE_BUILD: 1
+  SWIFTPM_WARNINGS_AS_ERRORS: 1
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - run: ./.github/gh-actions-runner-xcode-select.sh
+      - run: brew install bash fish
+      - run: HOMEBREW_DISABLE_LOAD_FORMULA=1 brew update # Needed for swiftly :(
+      - run: brew install swiftly
+      - run: swiftly init --skip-install --assume-yes --verbose && swiftly install
+      - run: swiftly run swift --version
+      - name: './build-release.sh'
+        # "-" signs ad hoc: there is no aerospace-codesign-certificate on GH Actions
+        run: ./build-release.sh --build-version "${TAG#v}" --codesign-identity -
+      - run: cat ./.release/build-cli.log
+        if: ${{ always() }}
+      - run: cat ./.release/build-app.log
+        if: ${{ always() }}
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip="AeroSpace-$TAG.zip"
+          cd .release
+          shasum -a 256 "$zip" > "$zip.sha256"
+          cat "$zip.sha256"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+              gh release upload "$TAG" "$zip" "$zip.sha256" --clobber
+          else
+              gh release create "$TAG" "$zip" "$zip.sha256" --verify-tag --title "$TAG" \
+                  --notes "AeroSpace built from $(git rev-parse --short HEAD), signed ad hoc. Install with \`brew install --cask hxmn/taps/aerospace\`."
+          fi
