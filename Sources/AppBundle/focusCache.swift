@@ -1,3 +1,4 @@
+import AppKit
 import Common
 
 @MainActor private var lastKnownNativeFocusedWindowId: OpaqueWindowId? = nil
@@ -10,6 +11,8 @@ import Common
         return
     }
     if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
+        logFocus("macOS focus changed: window \(lastKnownNativeFocusedWindowId?.description ?? "none") -> \(nativeFocused?.idForLog ?? "none"); " +
+            "frontmost app: \(NSWorkspace.shared.frontmostApplication?.idForDebug ?? "none")")
         _ = nativeFocused?.focusWindow()
         lastKnownNativeFocusedWindowId = nativeFocused?.windowId
     }

@@ -5,6 +5,7 @@ extension WorkspacesContainer {
     @MainActor func setVisibleWorkspace(_ workspace: Workspace) -> Bool {
         if !bindWorkspace(workspace) { return false }
         if visibleWorkspaceNameOrStale == workspace.name { return true }
+        logFocus("Visible workspace: \(visibleWorkspaceNameOrStale ?? "none") -> \(workspace.name)")
         prevVisibleWorkspaceName = visibleWorkspaceNameOrStale
         visibleWorkspaceNameOrStale = workspace.name
         return true

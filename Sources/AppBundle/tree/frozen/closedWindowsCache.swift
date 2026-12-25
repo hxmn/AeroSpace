@@ -10,6 +10,13 @@ import Common
 /// so that once the screen is unlocked, AeroSpace could restore windows to where they were
 @MainActor private var closedWindowsCache = FrozenWorld(monitors: [], windowIds: [])
 
+/// Visible workspaces are only restored if all windows died at once (e.g. lock screen).
+/// If only some of the windows died and came back (e.g. an app was unresponsive), the user could have switched
+/// workspaces since the cache was created. Restoring visible workspaces would switch the workspace out of the blue
+@MainActor private var shouldRestoreVisibleWorkspaces = false
+
+@MainActor func onAllWindowsDied() { shouldRestoreVisibleWorkspaces = true }
+
 struct FrozenMonitor: Sendable {
     let visibleWorkspace: String
     let topLeftCorner: Point
@@ -60,6 +67,10 @@ struct FrozenWorkspace: Sendable {
     if !isInClosedWindowsCache(newlyDetectedWindow.windowId) {
         return false
     }
+    let restoreVisibleWorkspaces = shouldRestoreVisibleWorkspaces
+    shouldRestoreVisibleWorkspaces = false
+    logFocus("Restore windows layout because the window came back: \(newlyDetectedWindow.idForLog), " +
+        "restore visible workspaces: \(restoreVisibleWorkspaces)")
     let monitors = globalUnsortedMonitorInfos
     let topLeftCornerToMonitorInfo = monitors.grouped { $0.rect.topLeftCorner }
 
@@ -89,9 +100,11 @@ struct FrozenWorkspace: Sendable {
             }
         }
 
-        _ = topLeftCornerToMonitorInfo[monitor.topLeftCorner]?
-            .singleOrNil()?
-            .setVisibleWorkspace(Workspace.getOrCreate(byName: monitor.visibleWorkspace))
+        if restoreVisibleWorkspaces {
+            _ = topLeftCornerToMonitorInfo[monitor.topLeftCorner]?
+                .singleOrNil()?
+                .setVisibleWorkspace(Workspace.getOrCreate(byName: monitor.visibleWorkspace))
+        }
     }
     return true
 }
@@ -139,4 +152,5 @@ private func restoreTreeRecursive(frozenContainer: FrozenContainer, parent: NonL
 // and with mouse manipulations
 @MainActor func resetClosedWindowsCache() {
     closedWindowsCache = FrozenWorld(monitors: [], windowIds: [])
+    shouldRestoreVisibleWorkspaces = false
 }

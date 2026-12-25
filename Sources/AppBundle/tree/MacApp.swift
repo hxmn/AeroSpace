@@ -346,22 +346,29 @@ final class MacApp: AbstractApp {
         }
         guard let thread else { return .res([:]) }
         let refreshed = try await thread
-            .runInLoop(.cancellable) { [nsApp, windows, axApp, bgTabsScheduledForPrune] (job) -> ResOrTimeout<([UInt32: WindowLifeStatus], [UInt32: AxNativeTabGroupFingerprint])> in
+            .runInLoop(.cancellable) { [nsApp, windows, axApp, bgTabsScheduledForPrune, lifeStatusesOfLastRefresh] (job) -> ResOrTimeout<([UInt32: WindowLifeStatus], [UInt32: AxNativeTabGroupFingerprint])> in
                 let axWindows: [WindowIdAndAxUiElement]
                 switch axApp.threadGuarded.getIndividual(Ax.windowsAttr) {
                     case .res(let it): axWindows = it ?? []
                     case .timeout: return .timeout
                 }
                 var aliveOrInvisible: [UInt32: AxWindow] = windows.threadGuarded.filter { !bgTabsScheduledForPrune.contains($0.key) }
+                var unresponsiveWindowIds: Set<UInt32> = []
                 // #lockscreen
                 // Second line of defence against lock screen. See the first line of defence: closedWindowsCache
                 // Second and third lines of defence are technically needed only to avoid potential flickering
                 if frontmostAppBundleId != lockScreenAppBundleId {
                     aliveOrInvisible = try aliveOrInvisible.filter {
                         try job.checkCancellation()
-                        return switch $0.value.ax.containingNativeWindowId() {
-                            case .res(_?), .timeout: true
-                            case .res(nil): false
+                        switch $0.value.ax.windowLiveness() {
+                            case .alive: return true
+                            case .dead(let error):
+                                logFocus("AX reports dead window: native id \($0.key), \(nsApp.idForDebug), AXError: \(error.rawValue)")
+                                return false
+                            case .unresponsive:
+                                logFocus("App is unresponsive, keep its window: native id \($0.key), \(nsApp.idForDebug)")
+                                unresponsiveWindowIds.insert($0.key)
+                                return true
                         }
                     }
                 }
@@ -375,7 +382,11 @@ final class MacApp: AbstractApp {
 
                 windows.threadGuarded = aliveOrInvisible
                 return .res((
-                    aliveOrInvisible.keys.associate(with: { it in !experimentalNativeTabs || aliveWindowIds.contains(it) ? .alive : .invisible }),
+                    aliveOrInvisible.keys.associate(with: { it in
+                        if !experimentalNativeTabs || aliveWindowIds.contains(it) { return .alive }
+                        // Don't jump to conclusions if the app is unresponsive
+                        return unresponsiveWindowIds.contains(it) ? lifeStatusesOfLastRefresh[it] ?? .invisible : .invisible
+                    }),
                     aliveOrInvisible.mapValues(\.fingerprint),
                 ))
             }

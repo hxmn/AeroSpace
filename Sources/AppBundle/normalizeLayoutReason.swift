@@ -34,18 +34,22 @@ import Common
                 guard let parent = window.windowParentCases else { continue }
                 switch true {
                     case isMacosFullscreen:
+                        logFocus("Window became native fullscreen: \(window.idForLog), workspace: \(workspace.name)")
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: workspace.macOsNativeFullscreenWindowsContainer, adaptiveWeight: WEIGHT_DOESNT_MATTER, index: INDEX_BIND_LAST)
                     case isMacosMinimized:
+                        logFocus("Window became native minimized: \(window.idForLog), workspace: \(workspace.name)")
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: macosMinimizedWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
                     case isMacosWindowOfHiddenApp:
+                        logFocus("Window's app became hidden: \(window.idForLog), workspace: \(workspace.name)")
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: workspace.macOsNativeHiddenAppsWindowsContainer, adaptiveWeight: WEIGHT_DOESNT_MATTER, index: INDEX_BIND_LAST)
                     default: break
                 }
             case .macos(let prevParentKind):
                 if !isMacosFullscreen && !isMacosMinimized && !isMacosWindowOfHiddenApp {
+                    logFocus("Window is back to normal state: \(window.idForLog), workspace: \(workspace.name)")
                     try await exitMacOsNativeUnconventionalState(window: window, prevParentKind: prevParentKind, workspace: workspace, .cancellable)
                 }
         }

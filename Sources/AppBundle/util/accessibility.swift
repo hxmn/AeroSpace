@@ -392,6 +392,21 @@ private func windowOrNil(_ any: Any?) -> WindowIdAndAxUiElementMock? {
     }
 }
 
+enum AxWindowLiveness: Equatable {
+    case alive
+    case dead(AXError)
+    /// The app didn't reply in time (e.g. the system is under heavy load). It says nothing about whether the window exists
+    case unresponsive
+
+    init(_ error: AXError, _ windowId: CGWindowID) {
+        self = switch error {
+            case .success where windowId != kCGNullWindowID: .alive
+            case .cannotComplete: .unresponsive
+            default: .dead(error)
+        }
+    }
+}
+
 extension AXUIElement: AxUiElementMock {
     func getIndividual<Attr: ReadableAttr>(_ attr: Attr) -> ResOrTimeout<Attr.T?> {
         let state = signposter.beginInterval(#function, "attr: \(attr.key) axTaskLocalAppThreadToken: \((axTaskLocalAppThreadToken?.idForDebug).prettyDescription)")
@@ -446,6 +461,11 @@ extension AXUIElement: AxUiElementMock {
             case .success: .res(cgWindowId != kCGNullWindowID ? cgWindowId : nil)
             case let error: .init(error)
         }
+    }
+
+    func windowLiveness() -> AxWindowLiveness {
+        var cgWindowId = CGWindowID()
+        return .init(unsafe _AXUIElementGetWindow(self, &cgWindowId), cgWindowId)
     }
 }
 

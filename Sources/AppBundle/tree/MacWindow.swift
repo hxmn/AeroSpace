@@ -81,6 +81,7 @@ final class MacWindow: Window {
     }
 
     func setNativeMinimized(_ value: Bool) {
+        logFocus("AeroSpace sets native minimized to \(value): \(idForLog)")
         macApp.setNativeMinimized(windowId, value)
     }
 
@@ -91,7 +92,9 @@ final class MacWindow: Window {
         if MacWindow.allWindowsMap.removeValue(forKey: windowId) == nil {
             return
         }
+        logFocus("Window is gone: \(idForLog), workspace: \(nodeWorkspace?.name ?? "none")")
         if !skipClosedWindowsCache { cacheClosedWindowIfNeeded() }
+        if MacWindow.allWindowsMap.isEmpty { onAllWindowsDied() }
         let parent = unbindFromParent().parent
         let deadWindowWorkspace = parent.nodeWorkspace
         let focus = globalFocus
@@ -127,6 +130,7 @@ final class MacWindow: Window {
     }
 
     @MainActor override func nativeFocus() {
+        logFocus("AeroSpace asks macOS to focus \(idForLog)")
         macApp.nativeFocus(windowId)
     }
 
@@ -145,6 +149,7 @@ final class MacWindow: Window {
             noAwait {
                 // Check for isHiddenInCorner for the second time because of the suspension point above
                 if isHiddenInCorner { return }
+                logFocus("Hide in corner: \(idForLog), workspace: \(nodeWorkspace?.name ?? "none")")
                 let topLeftCorner = windowRect.topLeftCorner
                 let monitorRect = windowRect.center.monitorApproximation.rect // Similar to layoutFloatingWindow. Non idempotent
                 let absolutePoint = topLeftCorner - monitorRect.topLeftCorner
@@ -177,6 +182,7 @@ final class MacWindow: Window {
         guard let prevUnhiddenProportionalPositionInsideWorkspaceRect else { return }
         guard let nodeWorkspace else { return } // hiding only makes sense for workspace windows
         guard let parent else { return }
+        logFocus("Unhide from corner: \(idForLog), workspace: \(nodeWorkspace.name)")
 
         switch getChildParentRelation(child: self, parent: parent) {
             // Just a small optimization to avoid unnecessary AX calls for non floating windows

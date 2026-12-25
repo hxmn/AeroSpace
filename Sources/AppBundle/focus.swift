@@ -63,6 +63,7 @@ private struct FrozenFocus: AeroAny, Equatable, Sendable {
 @MainActor func setFocus(to newFocus: LiveFocus) -> Bool {
     if _focus == newFocus.frozen { return true }
     let oldFocus = globalFocus
+    logFocus("AeroSpace focus: \(oldFocus.idForLog) -> \(newFocus.idForLog)")
     // Normalize mruWindow when focus away from a workspace
     if oldFocus.workspace != newFocus.workspace {
         oldFocus.windowOrNil?.markAsMostRecentChild()
