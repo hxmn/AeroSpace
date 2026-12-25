@@ -53,7 +53,7 @@ if test $rebuild == 1; then
         --codesign-identity "$codesign_identity" > .release/build-app.log 2>&1 \
         || { tail -30 .release/build-app.log; exit 1; }
 
-    ./script/validate-release-binaries.sh
+    ./script/check-release-binaries.sh
 fi
 
 if ! test -d .release/AeroSpace.app || ! test -f .release/aerospace; then
