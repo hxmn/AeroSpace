@@ -9,17 +9,17 @@ import Foundation
         unsafe _isUnitTest = false
         initServerArgs()
         await waitForAccessibilityPermission_nonCancellable()
-        // todo: set the global timeout once we get rid of closedWindowsCache
-        // AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
+        // The default is 6 seconds. Change it to 1 second
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
         if isDebug {
             await toggleReleaseServerIfDebug(.off)
-            interceptTermination(SIGINT)
-            interceptTermination(SIGKILL)
         }
 
         await bootstrapConfig_nonCancellable()
         _ = await reloadConfig_nonCancellable()
+        unsafe _experimentalNativeTabs = config.experimentalNativeTabs
 
+        let persistedWorld = loadPersistedWorld()
         startUnixSocketServer()
         GlobalObserver.initObserver()
         Workspace.garbageCollectUnusedWorkspaces() // init workspaces
@@ -36,7 +36,11 @@ import Foundation
             layoutWorkspaces: false,
         )
         try await runLightSession(.startup, .forceRun) {
-            smartLayoutAtStartup()
+            if let persistedWorld {
+                try await persistedWorld.restore()
+            } else {
+                smartLayoutAtStartup()
+            }
             _ = await config.afterStartupCommand.run(.defaultEnv, .emptyStdin)
         }
     }

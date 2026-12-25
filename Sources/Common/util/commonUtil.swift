@@ -35,6 +35,7 @@ public func bugPrompt(_ __message: String = "", isDie: Bool = false, fileId: MyF
         die: \(isDie)
         Monitor count: \(NSScreen.screens.count)
         Displays have separate spaces: \(NSScreen.screensHaveSeparateSpaces)
+        experimentalNativeTabs: \(experimentalNativeTabs)
 
         Stacktrace:
         \(getStringStacktrace())
@@ -55,7 +56,7 @@ public func dieT<T>(_ __message: String = "", fileId: MyFileId = #myFileId) -> T
     if let terminationHandler, !recursionDetectorDuringTermination {
         MainActor.runSync {
             $recursionDetectorDuringTermination.withValue(true) {
-                terminationHandler.beforeTermination()
+                terminationHandler.beforeTermination(isDie: true)
             }
         }
     }
@@ -178,6 +179,8 @@ public func exitT<T>(_ exitCode: Int32, out: String? = nil, err: String? = nil) 
 
 /// 'id' stands for 'identity'. It's a common name in functional programming
 public func id<T>(_ t: T) -> T { t }
+
+public func noAwait(_ block: () -> ()) { block() }
 
 @inlinable public func zipIfCountsAreEqual<C1, C2>(_ c1: C1, _ c2: C2) -> Zip2Sequence<C1, C2>? where C1: Collection, C2: Collection {
     switch c1.count == c2.count {

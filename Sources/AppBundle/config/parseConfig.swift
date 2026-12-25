@@ -47,7 +47,7 @@ func readConfig(forceConfigUrl: URL?) -> ReadConfigResult {
     return ReadConfigResult(configUrl: configUrl, parseConfigResult: parseConfig(configStr))
 }
 
-struct ConfigParseDiagnostic: Error, Equatable {
+struct ConfigParseDiagnostic: Equatable {
     let backtrace: ConfigBacktrace
     let message: String
     let preventConfigReload: Bool // for severe config errors (like TOML parse error)
@@ -74,7 +74,7 @@ struct ConfigParseDiagnostic: Error, Equatable {
     }
 }
 
-typealias ResOrConfigParseDiagnostic<T> = Result<T, ConfigParseDiagnostic>
+typealias ResOrConfigParseDiagnostic<T> = Res<T, ConfigParseDiagnostic>
 
 extension ParserProtocol {
     func transformRawConfig(_ raw: S,
@@ -142,6 +142,7 @@ private let configParser: [String: any ParserProtocol<Config>] = [
     "default-root-container-layout": Parser(\.defaultRootContainerLayout, parseLayout),
     "default-root-container-orientation": Parser(\.defaultRootContainerOrientation, parseDefaultContainerOrientation),
 
+    "experimental-native-tabs": Parser(\.experimentalNativeTabs, parseBool),
     "start-at-login": Parser(\.startAtLogin, parseBool),
     "auto-reload-config": Parser(\.autoReloadConfig, parseBool),
     "automatically-unhide-macos-hidden-apps": Parser(\.automaticallyUnhideMacosHiddenApps, parseBool),
@@ -312,6 +313,9 @@ struct ParseConfigResult {
             "Please consider migrating to 'config-version = \(ConfigVersion.max)'. " +
             "See https://nikitabobko.github.io/AeroSpace/guide#config-version for the migration guide."
         c.warnings.append(.init(.emptyRoot, msg))
+    }
+    if let running = unsafe _experimentalNativeTabs, running != config.experimentalNativeTabs {
+        c.warnings.append(.init(.rootKey("experimental-native-tabs"), "Restart AeroSpace to change it from \(running) to \(config.experimentalNativeTabs)"))
     }
     return ParseConfigResult(config: config, errors: c.errors, warnings: c.warnings)
 }
