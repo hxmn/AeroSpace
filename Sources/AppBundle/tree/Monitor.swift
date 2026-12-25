@@ -113,7 +113,14 @@ extension MonitorInfo {
 }
 
 @MainActor func gcMonitors() {
-    if pointToMonitor.count != globalUnsortedMonitorInfos.count {
+    let monitorInfos = globalUnsortedMonitorInfos
+    if pointToMonitor.count != monitorInfos.count {
         rearrangeMonitors()
+        return
+    }
+    // The monitor could be replaced by another one with the same top left corner, or its resolution, Dock, or menu bar
+    // could change. If windows are laid out for the outdated size, macOS may move them, which triggers the layout again
+    for monitorInfo in monitorInfos {
+        pointToMonitor[monitorInfo.rect.topLeftCorner]?._info = monitorInfo
     }
 }
